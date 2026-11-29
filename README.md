@@ -285,6 +285,20 @@ The build signs Float with castLabs EVS (VMP), which Netflix and Disney+ require
 Without an EVS account, set `FLOAT_SKIP_EVS=1`: the installer still works, but protected video
 won't. The installer isn't Authenticode-signed, so SmartScreen will warn.
 
+## Testing
+
+```
+npm test                # unit + end-to-end tests
+npm run lint            # syntax check of every .js file
+npm run test:unit       # node:test, lib/ only, no Electron
+npm run test:e2e        # Playwright drives the real app on a throwaway profile
+```
+
+The end-to-end tests serve their own pages from `tests/fixtures/` on localhost, so they need no
+internet. They run with Chromium's sandbox on, as Float does. GitHub Actions
+(`.github/workflows/ci.yml`) runs all of it on every push and pull request, then builds the
+`.deb` and the Windows installer (without EVS signing) and keeps them as downloadable artifacts.
+
 **Logo:** `build/make-logo.py` generates `build/logo.svg` and `assets/logo-mark.svg`.
 
 ## Support Float

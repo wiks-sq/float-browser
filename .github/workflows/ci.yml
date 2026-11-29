@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint, unit & e2e tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # package-lock.json pins castLabs' Electron as git+ssh; CI has no SSH key.
+      - name: Fetch GitHub dependencies over HTTPS
+        run: git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: Syntax check
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      # Float runs with Chromium's sandbox on (tests must too: --no-sandbox breaks MV3
+      # extension workers). Ubuntu 24.04 blocks the unprivileged user namespaces it needs.
+      - name: Allow Chromium's sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: End-to-end tests
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1600x1000x24" npm run test:e2e
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+  build-linux:
+    name: Package (Linux .deb)
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Build
+        run: npx electron-builder --linux deb --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: float-linux
+          path: dist/*.deb
+          retention-days: 14
+
+  build-windows:
+    name: Package (Windows installer)
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      # castLabs EVS signing needs an account login; CI builds skip it (DRM video won't
+      # play in these test builds — release builds are signed locally).
+      FLOAT_SKIP_EVS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - run: git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Build
+        run: npx electron-builder --win nsis --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: float-windows
+          path: dist/*.exe
+          retention-days: 14
